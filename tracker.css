@@ -1,0 +1,171 @@
+/* TRACKER AUTOMATIQUE DE RPs */
+
+#rp-tracker {
+
+    /* Personnalisation */
+
+    --rpt-green: #85B992;
+    --rpt-green-bg: rgba(66, 92, 75, .35);
+
+    --rpt-red: #D16C81;
+    --rpt-red-bg: rgba(124, 4, 42, .25);
+
+    --rpt-neutral: #999999;
+    --rpt-neutral-bg: rgba(128, 128, 128, .12);
+
+    --rpt-border: rgba(128, 128, 128, .20);
+    --rpt-radius: 5px;
+    --rpt-height: 400px;
+
+    /* Structure */
+
+    margin: 25px 0;
+    padding: 20px;
+    border: 1px solid var(--rpt-border);
+    border-radius: var(--rpt-radius);
+}
+
+/* En-tête */
+
+#rp-tracker .rpt-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 15px;
+    padding-bottom: 15px;
+    border-bottom: 1px solid var(--rpt-border);
+}
+
+#rp-tracker .rpt-header h2 {
+    margin: 0;
+    font-size: 18px;
+}
+
+#rp-tracker .rpt-counter {
+    font-size: 10px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    opacity: .8;
+}
+
+/* Liste des sujets */
+
+#rp-tracker .rpt-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: var(--rpt-height);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    padding-right: 5px;
+}
+
+#rp-tracker .rpt-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    gap: 15px;
+    padding: 12px 15px;
+    border-radius: var(--rpt-radius);
+    border-left: 3px solid var(--rpt-color);
+    background: var(--rpt-background);
+    text-align: left;
+}
+
+/* Statuts */
+
+#rp-tracker .rpt-waiting {
+    --rpt-color: var(--rpt-green);
+    --rpt-background: var(--rpt-green-bg);
+}
+
+#rp-tracker .rpt-reply {
+    --rpt-color: var(--rpt-red);
+    --rpt-background: var(--rpt-red-bg);
+}
+
+#rp-tracker .rpt-unknown {
+    --rpt-color: var(--rpt-neutral);
+    --rpt-background: var(--rpt-neutral-bg);
+}
+
+/* Informations */
+
+#rp-tracker .rpt-info {
+    flex: 1;
+    min-width: 0;
+}
+
+#rp-tracker .rpt-title {
+    color: var(--rpt-color);
+    font-size: 13px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+#rp-tracker .rpt-lastreply {
+    margin-top: 5px;
+    font-size: 10px;
+    line-height: 1.5;
+}
+
+#rp-tracker .rpt-author {
+    color: var(--rpt-color);
+    font-weight: 600;
+}
+
+/* Date d'ouverture */
+
+#rp-tracker .rpt-opening {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    flex-shrink: 0;
+    gap: 4px;
+}
+
+#rp-tracker .rpt-opening span {
+    font-size: 9px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    opacity: .6;
+}
+
+#rp-tracker .rpt-opening small {
+    font-size: 10px;
+    white-space: nowrap;
+}
+
+/* Chargement */
+
+#rp-tracker .rpt-loading {
+    font-size: 11px;
+    font-style: italic;
+    opacity: .7;
+    margin-bottom: 10px;
+}
+
+#rp-tracker .rpt-loading[hidden] {
+    display: none !important;
+}
+
+/* Version mobile */
+
+@media (max-width: 600px) {
+
+    #rp-tracker .rpt-header {
+        flex-wrap: wrap;
+    }
+
+    #rp-tracker .rpt-item {
+        flex-wrap: wrap;
+    }
+
+    #rp-tracker .rpt-opening {
+        flex-basis: 100%;
+        flex-direction: row;
+        justify-content: flex-end;
+    }
+}
