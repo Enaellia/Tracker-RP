@@ -27,7 +27,6 @@ si vous n'utilisez pas les participants d'un rp dans votre code, je vous conseil
 **hors blank theme**
 si vous n'utilisez pas le blank theme, voici les balises qui sont liées au tracker, celles à modifier selon votre structure:
 profile_view_body > #wombat .user_profile
-
 topics_list_box > .topicslist_row
 
 topics_list_box > .topictitle
