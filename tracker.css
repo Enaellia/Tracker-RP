@@ -1,171 +1,278 @@
-/* TRACKER AUTOMATIQUE DE RPs */
+/*****************************************
+ TRACKER AUTOMATIQUE DE RPS
+ BLANK THEME
+*****************************************/
 
 #rp-tracker {
 
-    /* Personnalisation */
+    /* PERSONNALISATION */
 
-    --rpt-green: #85B992;
-    --rpt-green-bg: rgba(66, 92, 75, .35);
-
-    --rpt-red: #D16C81;
-    --rpt-red-bg: rgba(124, 4, 42, .25);
-
-    --rpt-neutral: #999999;
-    --rpt-neutral-bg: rgba(128, 128, 128, .12);
-
-    --rpt-border: rgba(128, 128, 128, .20);
+    --rpt-background: var(--neutral, #eeeeee);
+    --rpt-background-item: var(--neutralDark, #dddddd);
+    --rpt-text: var(--textColor, #444444);
+    --rpt-border: var(--border, #cccccc);
+    --rpt-red: #b66b73;
+    --rpt-green: #779881;
+    --rpt-gray: #999999;
     --rpt-radius: 5px;
-    --rpt-height: 400px;
+    --rpt-height: 350px;
 
-    /* Structure */
+    /* CONTENEUR GENERAL */
 
-    margin: 25px 0;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 20px 0;
     padding: 20px;
-    border: 1px solid var(--rpt-border);
+    background: var(--rpt-background);
+    color: var(--rpt-text);
     border-radius: var(--rpt-radius);
+
 }
 
-/* En-tête */
+
+/* EN-TETE */
 
 #rp-tracker .rpt-header {
+
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 15px;
+    flex-wrap: wrap;
+    gap: 10px;
     margin-bottom: 15px;
-    padding-bottom: 15px;
+    padding-bottom: 10px;
     border-bottom: 1px solid var(--rpt-border);
+
 }
 
 #rp-tracker .rpt-header h2 {
+
     margin: 0;
     font-size: 18px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+
 }
+
+
+/* COMPTEUR */
 
 #rp-tracker .rpt-counter {
+
     font-size: 10px;
-    letter-spacing: 1px;
     text-transform: uppercase;
-    opacity: .8;
+    letter-spacing: 0.5px;
+
 }
 
-/* Liste des sujets */
+
+/* MESSAGE DE CHARGEMENT */
+
+#rp-tracker .rpt-loading {
+
+    margin: 5px 0 15px;
+    font-size: 11px;
+    font-style: italic;
+    opacity: 0.7;
+
+}
+
+#rp-tracker .rpt-loading[hidden] {
+
+    display: none !important;
+
+}
+
+
+/* LISTE DES RPS */
 
 #rp-tracker .rpt-list {
+
     display: flex;
     flex-direction: column;
     gap: 8px;
     max-height: var(--rpt-height);
     overflow-y: auto;
-    scrollbar-width: thin;
     padding-right: 5px;
+    font-size: 11px;
+
 }
+
+
+/* CONTENEUR D'UN RP */
 
 #rp-tracker .rpt-item {
+
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    flex-shrink: 0;
-    gap: 15px;
-    padding: 12px 15px;
+    gap: 12px;
+    padding: 12px;
+    background: var(--rpt-background-item);
     border-radius: var(--rpt-radius);
-    border-left: 3px solid var(--rpt-color);
-    background: var(--rpt-background);
-    text-align: left;
+
 }
 
-/* Statuts */
 
-#rp-tracker .rpt-waiting {
-    --rpt-color: var(--rpt-green);
-    --rpt-background: var(--rpt-green-bg);
+/* INDICATEUR DE STATUT */
+
+#rp-tracker .rpt-marker {
+
+    display: block;
+    flex: 0 0 9px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+
 }
+
+
+/* RP A REPONDRE */
 
 #rp-tracker .rpt-reply {
-    --rpt-color: var(--rpt-red);
-    --rpt-background: var(--rpt-red-bg);
+
+    background: var(--rpt-red);
+
 }
+
+
+/* RP EN ATTENTE */
+
+#rp-tracker .rpt-waiting {
+
+    background: var(--rpt-green);
+
+}
+
+
+/* STATUT INCONNU */
 
 #rp-tracker .rpt-unknown {
-    --rpt-color: var(--rpt-neutral);
-    --rpt-background: var(--rpt-neutral-bg);
+
+    background: var(--rpt-gray);
+
 }
 
-/* Informations */
+
+/* INFORMATIONS DU RP */
 
 #rp-tracker .rpt-info {
+
     flex: 1;
     min-width: 0;
+
 }
+
+
+/* TITRE DU RP */
 
 #rp-tracker .rpt-title {
-    color: var(--rpt-color);
-    font-size: 13px;
+
+    display: block;
+    font-size: 12px;
     font-weight: 600;
+    color: var(--rpt-text);
     overflow-wrap: anywhere;
+    text-decoration: none;
+
 }
 
-#rp-tracker .rpt-lastreply {
-    margin-top: 5px;
-    font-size: 10px;
-    line-height: 1.5;
+#rp-tracker .rpt-title:hover {
+
+    text-decoration: underline;
+
 }
+
+
+/* DERNIERE REPONSE */
 
 #rp-tracker .rpt-author {
-    color: var(--rpt-color);
-    font-weight: 600;
+
+    margin-top: 4px;
+    font-size: 10px;
+    line-height: 1.5;
+
 }
 
-/* Date d'ouverture */
+#rp-tracker .rpt-author-name {
+
+    font-weight: 600;
+
+}
+
+#rp-tracker .rpt-author-reply {
+
+    color: var(--rpt-red);
+
+}
+
+#rp-tracker .rpt-author-waiting {
+
+    color: var(--rpt-green);
+
+}
+
+#rp-tracker .rpt-author-unknown {
+
+    color: var(--rpt-gray);
+
+}
+
+
+/* DATE D'OUVERTURE */
 
 #rp-tracker .rpt-opening {
+
     display: flex;
     flex-direction: column;
-    align-items: flex-end;
     flex-shrink: 0;
-    gap: 4px;
+    gap: 3px;
+    text-align: right;
+
 }
 
-#rp-tracker .rpt-opening span {
+#rp-tracker .rpt-opening-label {
+
     font-size: 9px;
-    letter-spacing: 1px;
     text-transform: uppercase;
-    opacity: .6;
+    letter-spacing: 0.5px;
+    opacity: 0.7;
+
 }
 
 #rp-tracker .rpt-opening small {
+
     font-size: 10px;
-    white-space: nowrap;
+
 }
 
-/* Chargement */
 
-#rp-tracker .rpt-loading {
-    font-size: 11px;
-    font-style: italic;
-    opacity: .7;
-    margin-bottom: 10px;
-}
+/* VERSION MOBILE */
 
-#rp-tracker .rpt-loading[hidden] {
-    display: none !important;
-}
+@media screen and (max-width: 600px) {
 
-/* Version mobile */
+    #rp-tracker {
 
-@media (max-width: 600px) {
+        padding: 12px;
 
-    #rp-tracker .rpt-header {
-        flex-wrap: wrap;
     }
 
     #rp-tracker .rpt-item {
-        flex-wrap: wrap;
+
+        display: grid;
+        grid-template-columns: 9px minmax(0, 1fr);
+        gap: 8px;
+
     }
 
     #rp-tracker .rpt-opening {
-        flex-basis: 100%;
+
+        grid-column: 2;
         flex-direction: row;
-        justify-content: flex-end;
+        flex-wrap: wrap;
+        text-align: left;
+        gap: 5px;
+
     }
+
 }
