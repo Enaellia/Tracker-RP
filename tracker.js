@@ -1,35 +1,67 @@
 /*
- * Tracker automatique de RPs
- * Forumactif — Blank Theme
+ * TRACKER AUTOMATIQUE DE RPS — V7
+ * Forumactif / Blank Theme de Kim
+ *
+ * Fonctionne sans moteur de recherche.
+ * Utilise la liste native des participants.
  */
 
 (function () {
     "use strict";
 
-    /* PERSONNALISATION */
+    /* =====================================
+       PERSONNALISATION
+       ===================================== */
 
     const config = {
-        // Identifiants des forums de RP
-        forums: [23, 24, 30],
+
+        // Identifiants des sous-forums de RP
+        forums: [1, 2, 3],
 
         // Titre du tracker
         title: "Mes RPs",
 
         // Durée du cache en minutes
-        cache: 5,
+        cache: 15,
+
+        // Vérification des participants en jours
+        dateCache: 30,
 
         // Conservation des dates en jours
-        dateCache: 30
+        openingCache: 90,
+
+        // Sous-forums parcourus simultanément
+        forumConcurrency: 4,
+
+        // Nombre maximal de requêtes simultanées
+        concurrency: 6,
+
+        // Espacement des requêtes en millisecondes
+        delay: 100,
+
+        // Intervalle entre les sauvegardes
+        saveInterval: 2000,
+
+        // Intervalle entre les actualisations visuelles
+        renderInterval: 400
+
     };
 
     /* FIN DE LA PERSONNALISATION */
 
-    const member = location.pathname.match(/^\/u(\d+)\/?$/);
+    const member = location.pathname.match(
+        /^\/u(\d+)\/?$/
+    );
 
     if (!member) return;
 
     const memberId = member[1];
     const root = location.origin;
+    const DAY = 86400000;
+
+    const ids = [...new Set(
+        config.forums.map(Number).filter(n => n > 0)
+    )];
 
     let prefix = null;
 
@@ -39,74 +71,238 @@
         unknown: 2
     };
 
-    // Gestion du cache
+    const pause = ms => new Promise(
+        resolve => setTimeout(resolve, ms)
+    );
 
-    function readCache(key, duration) {
-        if (!prefix) return null;
+    /* =====================================
+       GESTION DU CACHE
+       ===================================== */
+
+    function readIndex() {
 
         try {
-            const item = JSON.parse(
-                localStorage.getItem(prefix + key)
+
+            const raw = localStorage.getItem(
+                prefix + "index"
             );
 
-            if (!item) return null;
+            const stored = raw ? JSON.parse(raw) : null;
 
-            return Date.now() - item.time < duration
-                ? item.data
-                : null;
+            if (stored?.data?.entries) {
+                return stored.data;
+            }
 
-        } catch (e) {
-            return null;
+        } catch (error) {
+
+            console.warn(
+                "[Tracker RP] Lecture du cache impossible.",
+                error
+            );
+
         }
+
+        return {
+            entries: {},
+            completeAt: 0,
+            lastAttempt: 0,
+            errors: 0
+        };
     }
 
-    function saveCache(key, data) {
+    function saveIndex(index) {
+
         if (!prefix) return;
 
         try {
+
             localStorage.setItem(
-                prefix + key,
+                prefix + "index",
                 JSON.stringify({
                     time: Date.now(),
-                    data: data
+                    data: index
                 })
             );
-        } catch (e) {
-            // Le tracker reste utilisable sans cache.
+
+        } catch (error) {
+
+            console.warn(
+                "[Tracker RP] Cache indisponible.",
+                error
+            );
+
         }
     }
 
-    // Récupération des pages
+    /* =====================================
+       FILE GLOBALE DES REQUETES
+       ===================================== */
 
-    async function getPage(url) {
+    const requestQueue = [];
+
+    let activeRequests = 0;
+    let nextRequestAt = 0;
+    let requestTimer = null;
+
+    function pumpRequests() {
+
+        if (requestTimer) return;
+
+        if (
+            !requestQueue.length ||
+            activeRequests >= config.concurrency
+        ) return;
+
+        const wait = Math.max(
+            0,
+            nextRequestAt - Date.now()
+        );
+
+        if (wait > 0) {
+
+            requestTimer = setTimeout(() => {
+
+                requestTimer = null;
+                pumpRequests();
+
+            }, wait);
+
+            return;
+        }
+
+        const job = requestQueue.shift();
+
+        activeRequests++;
+
+        nextRequestAt = Date.now() + config.delay;
+
+        Promise.resolve()
+
+            .then(job.task)
+
+            .then(job.resolve, job.reject)
+
+            .finally(() => {
+
+                activeRequests--;
+                pumpRequests();
+
+            });
+
+        pumpRequests();
+    }
+
+    function enqueueRequest(task, priority = false) {
+
+        return new Promise((resolve, reject) => {
+
+            const job = {
+                task,
+                resolve,
+                reject
+            };
+
+            // Les listes des forums sont prioritaires.
+            // Cela évite de bloquer leur exploration
+            // derrière une longue liste de sujets.
+
+            if (priority) {
+                requestQueue.unshift(job);
+            } else {
+                requestQueue.push(job);
+            }
+
+            pumpRequests();
+
+        });
+    }
+
+    /* =====================================
+       RECUPERATION DES PAGES
+       ===================================== */
+
+    async function getPage(url, priority = false) {
+
         for (let attempt = 0; attempt < 2; attempt++) {
+
             try {
-                const response = await fetch(url, {
-                    credentials: "same-origin"
-                });
 
-                if (!response.ok) {
-                    throw new Error("HTTP " + response.status);
-                }
+                return await enqueueRequest(
+                    async () => {
 
-                return new DOMParser().parseFromString(
-                    await response.text(),
-                    "text/html"
+                        const controller =
+                            new AbortController();
+
+                        const timeout = setTimeout(
+                            () => controller.abort(),
+                            20000
+                        );
+
+                        try {
+
+                            const response = await fetch(
+                                url,
+                                {
+                                    credentials: "same-origin",
+                                    signal: controller.signal
+                                }
+                            );
+
+                            if (!response.ok) {
+
+                                throw Error(
+                                    "HTTP " + response.status
+                                );
+
+                            }
+
+                            const html = await response.text();
+
+                            return new DOMParser()
+                                .parseFromString(
+                                    html,
+                                    "text/html"
+                                );
+
+                        } finally {
+
+                            clearTimeout(timeout);
+
+                        }
+
+                    },
+                    priority
                 );
 
             } catch (error) {
+
                 if (attempt === 1) throw error;
 
-                await new Promise(resolve =>
-                    setTimeout(resolve, 600)
+                const limited = /429|503/.test(
+                    error.message
                 );
+
+                if (limited) {
+
+                    nextRequestAt = Math.max(
+                        nextRequestAt,
+                        Date.now() + 3000
+                    );
+
+                }
+
+                await pause(limited ? 3000 : 700);
+
             }
         }
     }
 
-    // Conversion des dates Forumactif
+    /* =====================================
+       CONVERSION DES DATES
+       ===================================== */
 
     function parseDate(text) {
+
         if (!text) return 0;
 
         const months = [
@@ -115,13 +311,40 @@
             "sep", "oct", "nov", "dec"
         ];
 
-        const value = text
+        const value = String(text)
             .normalize("NFD")
             .replace(/[\u0300-\u036f]/g, "")
-            .toLowerCase();
+            .toLowerCase()
+            .trim();
+
+        // Aujourd'hui et hier
+
+        const relative = value.match(
+            /(aujourd['’]hui|hier)\s*(?:a|-)?\s*(\d{1,2})[:h](\d{2})/
+        );
+
+        if (relative) {
+
+            const date = new Date();
+
+            if (relative[1] === "hier") {
+                date.setDate(date.getDate() - 1);
+            }
+
+            date.setHours(
+                Number(relative[2]),
+                Number(relative[3]),
+                0,
+                0
+            );
+
+            return date.getTime();
+        }
+
+        // Dates classiques
 
         const match = value.match(
-            /(\d{1,2})\s+([a-z]+)\.?\s+(\d{4})\s*-\s*(\d{1,2}):(\d{2})/
+            /(\d{1,2})\s+([a-z]+)\.?\s+(\d{4})\s*(?:-|a)\s*(\d{1,2})[:h](\d{2})/
         );
 
         if (!match) return 0;
@@ -142,23 +365,31 @@
     }
 
     function formatDate(timestamp, withTime) {
+
         if (!timestamp) return "";
 
         const date = new Date(timestamp);
 
         if (!withTime) {
-            return date.toLocaleDateString("fr-FR", {
-                day: "numeric",
-                month: "long",
-                year: "numeric"
-            });
+
+            return date.toLocaleDateString(
+                "fr-FR",
+                {
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric"
+                }
+            );
         }
 
-        const day = date.toLocaleDateString("fr-FR", {
-            day: "2-digit",
-            month: "2-digit",
-            year: "numeric"
-        });
+        const day = date.toLocaleDateString(
+            "fr-FR",
+            {
+                day: "2-digit",
+                month: "2-digit",
+                year: "numeric"
+            }
+        );
 
         const hours = String(date.getHours())
             .padStart(2, "0");
@@ -169,428 +400,1214 @@
         return day + " à " + hours + "h" + minutes;
     }
 
-    // Recherche des sujets du personnage
+    /* =====================================
+       IDENTIFIANTS FORUMACTIF
+       ===================================== */
 
-    async function getTopics(searchUrl) {
-        const topics = new Map();
-        const visited = new Set();
-        const queue = [searchUrl];
+    const userId = href => (
 
-        while (queue.length) {
-            const url = queue.shift();
+        String(href || "").match(
+            /(?:^|\/)u(\d+)(?=$|[/?#])/i
+        ) || []
 
-            if (visited.has(url)) continue;
+    )[1] || null;
 
-            visited.add(url);
+    const topicId = href => (
 
-            const page = await getPage(url);
+        String(href || "").match(
+            /\/t(\d+)(?=-|p|\/|$)/i
+        ) || []
 
-            const rows = page.querySelectorAll(
-                ".topicslist_row"
+    )[1] || null;
+
+    const forumId = path => (
+
+        path.match(
+            /^\/f(\d+)(?:p\d+)?(?:-|\/|$)/i
+        ) || []
+
+    )[1] || null;
+
+    /* =====================================
+       EXTRACTION DES INFORMATIONS
+       DEPUIS LA LISTE DES SUJETS
+       ===================================== */
+
+    function extractRow(row, fid) {
+
+        const link = row.querySelector(
+            "a.topictitle"
+        );
+
+        const id = topicId(
+            link?.getAttribute("href")
+        );
+
+        if (!id) return null;
+
+        const type = (
+            row.querySelector(".topic-type")
+                ?.textContent || ""
+        ).toLowerCase();
+
+        // Exclusion des annonces globales
+        // et des sujets déplacés.
+
+        if (/globale?|déplacé|deplace/.test(type)) {
+            return null;
+        }
+
+        const last = row.querySelector(
+            ".topicslist-lastpost"
+        );
+
+        const author = [
+
+            ...(last?.querySelectorAll("a[href]") || [])
+
+        ].find(a =>
+
+            userId(a.getAttribute("href"))
+
+        );
+
+        const creator = [
+
+            ...row.querySelectorAll(
+                ".topic-author a[href]"
+            )
+
+        ].find(a =>
+
+            userId(a.getAttribute("href"))
+
+        );
+
+        const authorId = userId(
+            author?.getAttribute("href")
+        );
+
+        const creatorId = userId(
+            creator?.getAttribute("href")
+        );
+
+        /* Date du dernier message */
+
+        let dateText = last?.textContent.trim() || "";
+
+        const br = last?.querySelector("br");
+
+        if (br) {
+
+            const range =
+                row.ownerDocument.createRange();
+
+            range.setStart(last, 0);
+            range.setEndBefore(br);
+
+            dateText = range.toString().trim();
+
+        }
+
+        const date = parseDate(dateText);
+
+        /* Nombre de réponses */
+
+        const stats = row.querySelector(
+            ".topicslist-stats"
+        )?.textContent || "";
+
+        const replyMatch = stats.match(
+            /(\d[\d\s\u00a0\u202f]*)\s*(?:réponse|reponse|message)/i
+        );
+
+        const replies = replyMatch
+
+            ? Number(
+                replyMatch[1].replace(/\s/g, "")
+            )
+
+            : null;
+
+        /* Lien du dernier message */
+
+        const lastLink = [
+
+            ...(last?.querySelectorAll("a[href]") || [])
+
+        ]
+
+            .map(a => a.getAttribute("href"))
+
+            .find(h => /#\d+/.test(h || "")) || "";
+
+        return {
+
+            id: id,
+
+            forumId: fid,
+
+            title: link.textContent.trim(),
+
+            url: root + "/t" + id + "-",
+
+            replies: replies,
+
+            creatorId: creatorId,
+
+            author: author?.textContent.trim() ||
+                creator?.textContent.trim() ||
+                "Auteur inconnu",
+
+            authorId: authorId ||
+                (replies === 0 ? creatorId : null),
+
+            replyTimestamp: date,
+
+            replyDate:
+                formatDate(date, true) || dateText,
+
+            signature: JSON.stringify([
+                replies,
+                lastLink,
+                date || dateText,
+                authorId
+            ])
+
+        };
+    }
+
+    /* =====================================
+       RPS SANS REPONSE
+       ===================================== */
+
+    function canSkipTopic(item) {
+
+        return Boolean(
+
+            item.replies === 0 &&
+
+            (item.creatorId || item.authorId) &&
+
+            (
+                !item.creatorId ||
+                !item.authorId ||
+                item.creatorId === item.authorId
+            ) &&
+
+            item.replyTimestamp
+
+        );
+    }
+
+    /* =====================================
+       RECUPERATION DES PARTICIPANTS
+       ===================================== */
+
+    async function inspectTopic(item, old) {
+
+        const soleAuthor =
+            item.creatorId || item.authorId;
+
+        // Un RP sans réponse ne possède
+        // qu'un seul participant.
+        // Aucune requête supplémentaire
+        // si les informations sont disponibles.
+
+        if (canSkipTopic(item)) {
+
+            return {
+
+                ...item,
+
+                participants: [soleAuthor],
+
+                opening: item.replyTimestamp,
+
+                openingChecked: Date.now(),
+
+                checked: Date.now()
+
+            };
+        }
+
+        const doc = await getPage(item.url);
+
+        const list = doc.querySelector(
+            ".poster-list"
+        );
+
+        let participants = [];
+
+        if (list) {
+
+            // Tous les participants, y compris
+            // ceux masqués dans le menu déroulant.
+
+            participants = [...new Set(
+
+                [...list.querySelectorAll("a[href]")]
+
+                    .map(a =>
+                        userId(a.getAttribute("href"))
+                    )
+
+                    .filter(Boolean)
+
+            )];
+
+            const count = Number(
+
+                list.querySelector(".poster-count")
+
+                    ?.textContent.match(/\d+/)?.[0] || 0
+
             );
 
-            if (!rows.length && !page.querySelector("h1.page-title")) {
-                throw new Error("Résultats de recherche inaccessibles");
+            if (
+                !participants.length ||
+                (count && participants.length < count)
+            ) {
+
+                throw Error(
+                    "Liste incomplète : " + item.id
+                );
+
             }
 
-            rows.forEach(row => {
+        } else if (
+            item.replies === 0 &&
+            soleAuthor
+        ) {
 
-                const forum = row.querySelector(
-                    '.topic-author a[href*="/f"]'
+            // Sujet sans réponse :
+            // son créateur est son seul participant.
+
+            participants = [soleAuthor];
+
+        } else {
+
+            throw Error(
+                "Liste des participants absente : " +
+                item.id
+            );
+
+        }
+
+        /* Date d'ouverture */
+
+        let opening = old?.opening || 0;
+
+        let openingChecked =
+            old?.openingChecked ||
+            old?.checked ||
+            0;
+
+        const dateExpired =
+
+            !opening ||
+
+            Date.now() - openingChecked >
+                config.openingCache * DAY;
+
+        if (dateExpired) {
+
+            const date =
+
+                doc.querySelector(
+                    ".post_row .post_date time"
+                ) ||
+
+                doc.querySelector(
+                    ".post_row .post_date a"
                 );
 
-                const title = row.querySelector(
-                    "a.topictitle"
+            const parsed = parseDate(
+                date?.textContent.trim()
+            );
+
+            if (parsed) {
+
+                opening = parsed;
+
+                openingChecked = Date.now();
+
+            }
+
+        }
+
+        return {
+
+            ...item,
+
+            participants: participants,
+
+            opening: opening,
+
+            openingChecked: openingChecked,
+
+            checked: Date.now()
+
+        };
+    }
+
+    /* =====================================
+       PAGINATION DES SOUS-FORUMS
+       ===================================== */
+
+    function getOffset(url) {
+
+        const parsed = new URL(url, root);
+
+        return (
+
+            parsed.pathname.match(
+                /^\/f\d+p(\d+)/
+            )?.[1] ||
+
+            parsed.searchParams.get("start") ||
+
+            "0"
+
+        );
+    }
+
+    async function scanForum(fid, onTopic) {
+
+        const queue = [
+            root + "/f" + fid + "-"
+        ];
+
+        const seen = new Set();
+
+        while (queue.length) {
+
+            const url = queue.shift();
+
+            const pageKey =
+                fid + ":" + getOffset(url);
+
+            if (seen.has(pageKey)) continue;
+
+            seen.add(pageKey);
+
+            // Priorité aux listes des sujets.
+
+            const doc = await getPage(url, true);
+
+            const rows = [
+
+                ...doc.querySelectorAll(
+                    ".topicslist_row"
+                )
+
+            ];
+
+            if (
+
+                !rows.length &&
+
+                !doc.querySelector(
+                    ".page-title, .navigation_chain"
+                )
+
+            ) {
+
+                throw Error(
+                    "Sous-forum inaccessible : " + fid
                 );
 
-                const lastpost = row.querySelector(
-                    ".topicslist-lastpost"
-                );
+            }
 
-                if (!forum || !title) return;
+            // Analyse immédiate des sujets découverts.
 
-                const forumMatch = forum.getAttribute("href")
-                    .match(/\/f(\d+)/);
+            for (const row of rows) {
 
-                if (!forumMatch) return;
+                const item = extractRow(row, fid);
 
-                if (!config.forums.includes(
-                    Number(forumMatch[1])
-                )) return;
+                if (item) onTopic(item);
 
-                const topicMatch = title.getAttribute("href")
-                    .match(/\/t(\d+)/);
+            }
 
-                if (!topicMatch) return;
+            // Recherche des autres pages.
 
-                const id = topicMatch[1];
-
-                if (topics.has(id)) return;
-
-                let author = "Auteur inconnu";
-                let authorId = null;
-                let replyDate = "";
-
-                if (lastpost) {
-                    const authorLink = lastpost.querySelector(
-                        'a[href*="/u"]'
-                    );
-
-                    if (authorLink) {
-                        author = authorLink.textContent.trim();
-
-                        const match = authorLink
-                            .getAttribute("href")
-                            .match(/\/u(\d+)/);
-
-                        if (match) authorId = match[1];
-                    }
-
-                    const content = lastpost.cloneNode(true);
-                    const separator = content.querySelector("br");
-
-                    let dateText = "";
-
-                    if (separator) {
-                        let node = content.firstChild;
-
-                        while (node && node !== separator) {
-                            dateText += node.textContent || "";
-                            node = node.nextSibling;
-                        }
-                    } else {
-                        dateText = content.textContent;
-                    }
-
-                    dateText = dateText.trim();
-
-                    replyDate = formatDate(
-                        parseDate(dateText),
-                        true
-                    ) || dateText;
-                }
-
-                let status = "unknown";
-
-                if (authorId) {
-                    status = authorId === memberId
-                        ? "waiting"
-                        : "reply";
-                }
-
-                topics.set(id, {
-                    id: id,
-                    title: title.textContent.trim(),
-                    url: root + "/t" + id + "-",
-                    author: author,
-                    replyDate: replyDate,
-                    status: status,
-                    opening: 0
-                });
-            });
-
-            // Pagination de la recherche
-
-            page.querySelectorAll(
+            for (const a of doc.querySelectorAll(
                 ".pagination a[href]"
-            ).forEach(link => {
+            )) {
 
                 const next = new URL(
-                    link.getAttribute("href"),
+                    a.getAttribute("href"),
                     url
                 );
 
                 next.hash = "";
 
                 if (
-                    next.origin === root &&
-                    /^(\/sta\/|\/search(?:\/|$))/.test(next.pathname) &&
-                    !visited.has(next.href) &&
-                    !queue.includes(next.href)
-                ) {
-                    queue.push(next.href);
-                }
-            });
-        }
 
-        return [...topics.values()];
+                    next.origin === root &&
+
+                    forumId(next.pathname) === String(fid) &&
+
+                    !queue.includes(next.href)
+
+                ) {
+
+                    const nextKey =
+                        fid + ":" + getOffset(next.href);
+
+                    if (!seen.has(nextKey)) {
+
+                        queue.push(next.href);
+
+                    }
+
+                }
+
+            }
+
+        }
     }
 
-    // Date d'ouverture des sujets
+    /* =====================================
+       FILTRAGE PAR PERSONNAGE
+       ===================================== */
 
-    async function getOpening(topic) {
-        const key = "opening_" + topic.id;
+    function forMember(entries) {
 
-        const cached = readCache(
-            key,
-            config.dateCache * 86400000
+        return Object.values(entries)
+
+            .filter(topic =>
+
+                ids.includes(Number(topic.forumId)) &&
+
+                topic.participants?.includes(memberId)
+
+            )
+
+            .map(topic => ({
+
+                ...topic,
+
+                status: !topic.authorId
+
+                    ? "unknown"
+
+                    : topic.authorId === memberId
+
+                        ? "waiting"
+
+                        : "reply"
+
+            }));
+    }
+
+    /* =====================================
+       CHARGEMENT PRINCIPAL
+       ===================================== */
+
+    async function load(tracker) {
+
+        const message = tracker.querySelector(
+            ".rpt-loading"
         );
 
-        if (cached) {
-            topic.opening = cached;
+        const index = readIndex();
+
+        const entries = index.entries;
+
+        let errors = 0;
+        let forumsDone = 0;
+        let topicsDone = 0;
+        let topicsTotal = 0;
+        let reused = 0;
+        let requestsSaved = 0;
+
+        let saveTimer = null;
+        let renderTimer = null;
+
+        const start = performance.now();
+
+        const discovered = new Set();
+        const successful = new Set();
+        const scheduled = new Set();
+
+        const pending = [];
+
+        /* Affichage immédiat du cache */
+
+        function show() {
+
+            render(
+                tracker,
+                forMember(entries)
+            );
+
+        }
+
+        show();
+
+        /* Sauvegardes espacées */
+
+        function persist(force = false) {
+
+            if (force) {
+
+                clearTimeout(saveTimer);
+
+                saveTimer = null;
+
+                saveIndex(index);
+
+                return;
+            }
+
+            if (saveTimer) return;
+
+            saveTimer = setTimeout(() => {
+
+                saveTimer = null;
+
+                saveIndex(index);
+
+            }, config.saveInterval);
+
+        }
+
+        /* Sauvegarde en quittant la page */
+
+        window.addEventListener(
+            "pagehide",
+            () => persist(true),
+            { once: true }
+        );
+
+        /* Actualisations visuelles espacées */
+
+        function refresh(force = false) {
+
+            if (force) {
+
+                clearTimeout(renderTimer);
+
+                renderTimer = null;
+
+                show();
+
+                return;
+            }
+
+            if (renderTimer) return;
+
+            renderTimer = setTimeout(() => {
+
+                renderTimer = null;
+
+                show();
+
+            }, config.renderInterval);
+
+        }
+
+        /* Cache récent */
+
+        const lastUpdate =
+
+            index.lastAttempt ||
+
+            index.completeAt ||
+
+            0;
+
+        if (
+
+            lastUpdate &&
+
+            Date.now() - lastUpdate <
+                config.cache * 60000
+
+        ) {
+
+            if (index.errors) {
+
+                message.textContent =
+                    "Dernière actualisation partielle. " +
+                    "Nouvelle vérification après expiration " +
+                    "du cache.";
+
+            } else {
+
+                message.hidden = true;
+
+            }
+
             return;
         }
 
-        try {
-            const page = await getPage(topic.url);
+        /* Progression */
 
-            const date = page.querySelector(
-                ".post_row .post_date a"
-            );
+        function progress() {
 
-            if (!date) return;
+            message.textContent =
 
-            topic.opening = parseDate(
-                date.textContent.trim()
-            );
+                "Actualisation : " +
 
-            if (topic.opening) {
-                saveCache(key, topic.opening);
+                forumsDone + "/" + ids.length +
+
+                " forums · " +
+
+                topicsDone + "/" + topicsTotal +
+
+                " sujets analysés…";
+
+        }
+
+        /* Traitement des sujets découverts */
+
+        function processTopic(item) {
+
+            discovered.add(item.id);
+
+            if (scheduled.has(item.id)) return;
+
+            scheduled.add(item.id);
+
+            const old = entries[item.id];
+
+            const unchanged =
+
+                old &&
+
+                old.signature === item.signature &&
+
+                Array.isArray(old.participants) &&
+
+                old.participants.length > 0 &&
+
+                Date.now() - old.checked <
+                    config.dateCache * DAY;
+
+            const openingFresh =
+
+                old?.opening &&
+
+                Date.now() - (
+                    old.openingChecked ||
+                    old.checked ||
+                    0
+                ) < config.openingCache * DAY;
+
+            // Sujet inchangé : utilisation du cache.
+
+            if (unchanged && openingFresh) {
+
+                entries[item.id] = {
+
+                    ...old,
+
+                    ...item
+
+                };
+
+                reused++;
+
+                persist();
+                refresh();
+
+                return;
             }
 
-        } catch (error) {
-            console.warn(
-                "[Tracker RP] Date indisponible :",
-                topic.url
-            );
+            // Sujet nouveau ou modifié.
+
+            topicsTotal++;
+
+            const job = (async () => {
+
+                try {
+
+                    if (canSkipTopic(item)) {
+
+                        requestsSaved++;
+
+                    }
+
+                    entries[item.id] =
+
+                        await inspectTopic(item, old);
+
+                } catch (error) {
+
+                    errors++;
+
+                    // Conservation des anciennes données
+                    // en cas d'erreur temporaire.
+
+                    console.warn(
+                        "[Tracker RP]",
+                        error
+                    );
+
+                } finally {
+
+                    topicsDone++;
+
+                    progress();
+                    persist();
+                    refresh();
+
+                }
+
+            })();
+
+            pending.push(job);
+
         }
-    }
 
-    // Création des éléments HTML
+        /* Parcours parallèle des forums */
 
-    function element(tag, className, content) {
-        const node = document.createElement(tag);
+        let forumCursor = 0;
 
-        if (className) node.className = className;
+        async function forumWorker() {
 
-        if (content !== undefined) {
-            node.textContent = content;
+            while (forumCursor < ids.length) {
+
+                const fid = ids[forumCursor++];
+
+                try {
+
+                    await scanForum(
+                        fid,
+                        processTopic
+                    );
+
+                    successful.add(fid);
+
+                } catch (error) {
+
+                    errors++;
+
+                    console.warn(
+                        "[Tracker RP]",
+                        error
+                    );
+
+                } finally {
+
+                    forumsDone++;
+
+                    progress();
+
+                }
+
+            }
         }
 
-        return node;
-    }
+        const workerCount = Math.min(
 
-    // Affichage des résultats
+            config.forumConcurrency,
 
-    function render(tracker, topics) {
-        const list = tracker.querySelector(".rpt-list");
-        const counter = tracker.querySelector(".rpt-counter");
+            ids.length
 
-        const sorted = [...topics].sort((a, b) => {
-            return (
-                priority[a.status] - priority[b.status]
-            ) || (
-                b.opening - a.opening
-            );
+        );
+
+        await Promise.all(
+
+            Array.from(
+
+                { length: workerCount },
+
+                () => forumWorker()
+
+            )
+
+        );
+
+        /* Attente des dernières analyses */
+
+        await Promise.all(pending);
+
+        /* Suppression des sujets disparus */
+
+        for (const [id, old] of Object.entries(entries)) {
+
+            if (
+
+                successful.has(Number(old.forumId)) &&
+
+                !discovered.has(id)
+
+            ) {
+
+                delete entries[id];
+
+            }
+
+        }
+
+        /* Validation du cache */
+
+        index.lastAttempt = Date.now();
+
+        index.errors = errors;
+
+        if (!errors) {
+
+            index.completeAt = Date.now();
+
+        }
+
+        persist(true);
+        refresh(true);
+
+        message.hidden = !errors;
+
+        if (errors) {
+
+            message.textContent =
+
+                "Actualisation partielle : " +
+
+                errors +
+
+                " erreur(s). Les résultats peuvent " +
+
+                "être incomplets.";
+
+        }
+
+        const duration = (
+
+            (performance.now() - start) / 1000
+
+        ).toFixed(1);
+
+        console.info("[Tracker RP] Bilan V7", {
+
+            forums: successful.size,
+
+            sujets: discovered.size,
+
+            analyses: topicsDone,
+
+            cacheReutilise: reused,
+
+            requetesEvitees: requestsSaved,
+
+            erreurs: errors,
+
+            duree: duration + " secondes"
+
         });
 
-        const pending = sorted.filter(
+    }
+
+    /* =====================================
+       AFFICHAGE DES RPS
+       ===================================== */
+
+    function render(container, topics) {
+
+        const list = container.querySelector(
+            ".rpt-list"
+        );
+
+        const counter = container.querySelector(
+            ".rpt-counter"
+        );
+
+        const results = [...topics].sort(
+
+            (a, b) =>
+
+                priority[a.status] -
+
+                priority[b.status] ||
+
+                (b.opening || 0) -
+
+                (a.opening || 0)
+
+        );
+
+        const toReply = results.filter(
+
             topic => topic.status === "reply"
+
         ).length;
 
         counter.textContent =
-            sorted.length + " RP" +
-            (sorted.length > 1 ? "s" : "") +
-            " · " + pending + " à répondre";
 
-        list.replaceChildren();
+            results.length + " RPs · " +
 
-        if (!sorted.length) {
+            toReply + " à répondre";
+
+        const fragment =
+            document.createDocumentFragment();
+
+        if (!results.length) {
+
             list.textContent = "Aucun RP trouvé.";
+
             return;
         }
 
-        sorted.forEach(topic => {
+        results.forEach(topic => {
 
-            const row = element(
-                "article",
-                "rpt-item rpt-" + topic.status
-            );
+            const item =
+                document.createElement("article");
 
-            const info = element("div", "rpt-info");
+            item.className =
 
-            const title = element(
-                "a",
-                "rpt-title",
-                topic.title
-            );
+                "rpt-item rpt-status-" +
 
-            title.href = topic.url;
+                topic.status;
 
-            const reply = element(
-                "div",
-                "rpt-lastreply"
-            );
+            /* Indicateur de statut */
 
-            const author = element(
-                "span",
-                "rpt-author",
-                topic.author
-            );
+            const marker =
+                document.createElement("span");
 
-            reply.append(
+            marker.className =
+
+                "rpt-marker rpt-" +
+
+                topic.status;
+
+            marker.title =
+
+                topic.status === "waiting"
+
+                    ? "En attente de réponse"
+
+                    : topic.status === "reply"
+
+                        ? "À répondre"
+
+                        : "Statut inconnu";
+
+            /* Informations du sujet */
+
+            const info =
+                document.createElement("div");
+
+            info.className = "rpt-info";
+
+            const link =
+                document.createElement("a");
+
+            link.className = "rpt-title";
+
+            link.href = topic.url;
+
+            link.textContent = topic.title;
+
+            /* Dernier auteur */
+
+            const author =
+                document.createElement("div");
+
+            author.className = "rpt-author";
+
+            const authorName =
+                document.createElement("span");
+
+            authorName.className =
+
+                "rpt-author-name rpt-author-" +
+
+                topic.status;
+
+            authorName.textContent = topic.author;
+
+            author.append(
+
                 "Dernière réponse : ",
-                author
+
+                authorName
+
             );
 
             if (topic.replyDate) {
-                reply.append(", le " + topic.replyDate);
-            }
 
-            info.append(title, reply);
+                author.append(
 
-            const opening = element(
-                "div",
-                "rpt-opening"
-            );
+                    ", le " + topic.replyDate
 
-            opening.append(
-                element("span", "", "Ouvert le :"),
-                element(
-                    "small",
-                    "",
-                    formatDate(topic.opening, false)
-                        || "Date indisponible"
-                )
-            );
-
-            row.append(info, opening);
-
-            list.appendChild(row);
-        });
-    }
-
-    // Chargement et actualisation
-
-    async function load(tracker) {
-        const message = tracker.querySelector(".rpt-loading");
-
-        const key = "profile_" + memberId;
-
-        const fresh = readCache(
-            key,
-            config.cache * 60000
-        );
-
-        if (fresh) {
-            render(tracker, fresh);
-            message.hidden = true;
-            return;
-        }
-
-        const old = readCache(
-            key,
-            30 * 86400000
-        );
-
-        if (old) {
-            render(tracker, old);
-            message.textContent = "Actualisation...";
-        }
-
-        try {
-            const search = document.querySelector("#alltopics");
-
-            if (!search) {
-                throw new Error("Lien de recherche absent");
-            }
-
-            const topics = await getTopics(search.href);
-
-            topics.forEach(topic => {
-                topic.opening = readCache(
-                    "opening_" + topic.id,
-                    config.dateCache * 86400000
-                ) || 0;
-            });
-
-            render(tracker, topics);
-
-            const missing = topics.filter(
-                topic => !topic.opening
-            );
-
-            if (missing.length) {
-                message.textContent =
-                    "Récupération des dates d'ouverture...";
-            }
-
-            for (let i = 0; i < missing.length; i += 5) {
-                await Promise.all(
-                    missing.slice(i, i + 5).map(getOpening)
                 );
+
             }
 
-            render(tracker, topics);
+            info.append(link, author);
 
-            saveCache(key, topics);
+            /* Date d'ouverture */
 
-            message.hidden = true;
+            const openingDate =
+                document.createElement("div");
 
-        } catch (error) {
-            message.textContent = old
-                ? "Actualisation indisponible."
-                : "Impossible de charger les RPs.";
+            openingDate.className = "rpt-opening";
 
-            console.warn("[Tracker RP]", error);
-        }
+            const openingLabel =
+                document.createElement("span");
+
+            openingLabel.className =
+                "rpt-opening-label";
+
+            openingLabel.textContent = "Ouvert le :";
+
+            const date =
+                document.createElement("small");
+
+            date.textContent =
+
+                formatDate(topic.opening, false) ||
+
+                "Date indisponible";
+
+            openingDate.append(
+
+                openingLabel,
+
+                date
+
+            );
+
+            item.append(
+
+                marker,
+
+                info,
+
+                openingDate
+
+            );
+
+            fragment.appendChild(item);
+
+        });
+
+        list.replaceChildren(fragment);
+
     }
 
-    // Insertion dans le profil Blank Theme
+    /* =====================================
+       INSERTION DANS LE PROFIL SIMPLE
+       BLANK THEME
+       ===================================== */
 
-    function init() {
+    function createTracker() {
+
         const profile = document.querySelector(
             "#wombat .user_profile"
         );
 
         if (!profile) return;
 
-        if (document.querySelector("#rp-tracker")) return;
-
-        const viewer = window._userdata
-            ? Number(window._userdata.user_id)
-            : 0;
-
-        // Cache séparé pour chaque compte connecté.
-
-        if (viewer > 0) {
-            prefix = "rp_tracker_v1_" +
-                viewer + "_" +
-                config.forums.join("-") + "_";
+        if (document.querySelector("#rp-tracker")) {
+            return;
         }
 
-        const tracker = element("section", "rp-tracker");
-        tracker.id = "rp-tracker";
+        const container =
+            document.createElement("section");
 
-        const header = element("div", "rpt-header");
+        container.id = "rp-tracker";
 
-        header.append(
-            element("h2", "", config.title),
-            element("span", "rpt-counter")
-        );
+        container.innerHTML = `
 
-        tracker.append(
-            header,
-            element(
-                "p",
-                "rpt-loading",
-                "Chargement des RPs..."
-            ),
-            element("div", "rpt-list")
-        );
+            <div class="rpt-header">
+
+                <h2></h2>
+
+                <span class="rpt-counter"></span>
+
+            </div>
+
+            <p class="rpt-loading">
+                Chargement des RPs...
+            </p>
+
+            <div class="rpt-list"></div>
+
+        `;
+
+        container.querySelector("h2")
+            .textContent = config.title;
 
         profile.insertAdjacentElement(
+
             "afterend",
-            tracker
+
+            container
+
         );
 
-        load(tracker);
+        load(container).catch(error => {
+
+            const message = container.querySelector(
+                ".rpt-loading"
+            );
+
+            message.hidden = false;
+
+            message.textContent =
+                "Actualisation impossible.";
+
+            console.warn(
+
+                "[Tracker RP]",
+
+                error
+
+            );
+
+        });
+
+    }
+
+    /* =====================================
+       INITIALISATION
+       ===================================== */
+
+    function init() {
+
+        const viewer = Number(
+            window._userdata?.user_id
+        );
+
+        // Le tracker est réservé
+        // aux membres connectés.
+
+        if (!(viewer > 0)) return;
+
+        if (!ids.length) return;
+
+        // Cache commun aux profils consultés,
+        // mais isolé par compte connecté.
+
+        prefix =
+
+            "rp_tracker_v7_" +
+
+            viewer + "_" +
+
+            ids.join("-") + "_";
+
+        createTracker();
+
     }
 
     if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", init);
+
+        document.addEventListener(
+
+            "DOMContentLoaded",
+
+            init
+
+        );
+
     } else {
+
         init();
+
     }
 
 })();
